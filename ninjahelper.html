@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Espresso helper</title>
+<meta name="claude:search" content="A large-text espresso dial-in helper for the Ninja Luxe Café. Follow brewing steps, say how it tasted and get one setting to change. A simple coffee grind adjustment guide.">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Fraunces:opsz,wght@9..144,700&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;--bg:#eef3f1;--card:#fff;--ink:#17302b;--mute:#4d635e;--go:#14665a;--on:#fff;--line:#b9cbc6;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10201d;--card:#19302b;--ink:#eaf4f1;--mute:#a9c2bc;--go:#7fd3c1;--on:#0c1c19;--line:#365049;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10201d;--card:#19302b;--ink:#eaf4f1;--mute:#a9c2bc;--go:#7fd3c1;--on:#0c1c19;--line:#365049;color-scheme:dark}
+*{box-sizing:inherit}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:20px/1.5 "Atkinson Hyperlegible",system-ui,sans-serif}
+main{max-width:30rem;margin:auto;padding:20px}
+h1,h2{font-family:Fraunces,Georgia,serif;line-height:1.15}
+h1{font-size:2rem;margin:.3em 0}
+li{margin-bottom:12px}
+.box{background:var(--card);border:2px solid var(--line);border-radius:14px;padding:16px;margin:16px 0}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:8px 0}
+button{font:700 1.05rem/1.2 inherit;font-family:inherit;min-height:56px;padding:10px 18px;border-radius:12px;border:2px solid var(--go);background:transparent;color:var(--ink);cursor:pointer}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.main{background:var(--go);color:var(--on);width:100%;margin-top:8px}
+.wide{width:100%;margin-top:10px;text-align:left}
+.step{min-width:56px}
+.val{min-width:4.5em;display:inline-block;text-align:center;font-weight:700}
+#time{font:700 5rem/1.1 Fraunces,Georgia,serif;text-align:center;font-variant-numeric:tabular-nums}
+input{font:inherit;width:5.5em;min-height:48px;padding:4px 8px;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+.an{display:block;width:96px;height:80px;fill:none;stroke:var(--go);stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+.an .m{transform-box:view-box;animation:1.6s ease-in-out infinite}
+.pour .m{animation-name:drop}.dial .m{animation-name:turn;transform-origin:48px 40px}.scale .m{animation-name:land}.grind .m{animation-name:drop;animation-duration:.6s}.stir .m{animation-name:stir}.tamp .m{animation-name:press}.lock .m{animation-name:turn;transform-origin:48px 30px}.brew .m{animation-name:drop;animation-duration:1s}
+@keyframes drop{from{transform:translateY(-8px);opacity:0}50%{opacity:1}to{transform:translateY(12px);opacity:0}}
+@keyframes turn{0%,100%{transform:rotate(-35deg)}50%{transform:rotate(35deg)}}
+@keyframes land{0%,100%{transform:translateY(-10px)}50%{transform:translateY(0)}}
+@keyframes stir{0%,100%{transform:translate(-12px,0)}25%{transform:translate(0,5px)}50%{transform:translate(12px,0)}75%{transform:translate(0,-5px)}}
+@keyframes press{0%,100%{transform:translateY(-10px)}50%,70%{transform:translateY(10px)}}
+@media(prefers-reduced-motion:reduce){.an .m{animation:none}}
+small{color:var(--mute);font-size:.85rem}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+let g={single:13,double:13,quad:13},log=[],screen='start',result=null,shot='double',m={},timer=null;
+const T={single:[10,20],double:[18,36],quad:[36,72]};
+const field=(k,label)=>`<label class="row"><span>${label}</span><input type="number" inputmode="decimal" min="0" value="${m[k]??''}" oninput="m.${k}=this.value"></label>`;
+function clock(){const b=document.getElementById('tb');if(timer){clearInterval(timer.id);timer=null;b.textContent='Start timer';return}const t0=Date.now();timer={id:setInterval(()=>{m.time=Math.round((Date.now()-t0)/1000);const i=document.querySelector('input[oninput="m.time=this.value"]');if(i)i.value=m.time},200)};b.textContent='Stop timer'}
+try{const d=JSON.parse(localStorage.getItem('espresso-taste'));if(d){g=d.g;log=d.log}}catch(e){}
+const save=()=>{try{localStorage.setItem('espresso-taste',JSON.stringify({g,log}))}catch(e){}};
+const btn=(label,act,cls='main')=>`<button class="${cls}" onclick="${act}">${label}</button>`;
+const stepper=()=>`<div class="row"><span>Grind dial</span><span><button class="step" aria-label="Lower grind number" onclick="bump(-1)">−</button><span class="val">${g[shot]}</span><button class="step" aria-label="Higher grind number" onclick="bump(1)">+</button></span></div>`;
+function bump(n){g[shot]=Math.min(25,Math.max(1,g[shot]+n));save();draw()}
+let mic=null;
+function quiet(){if(!mic)return;clearInterval(mic.id);mic.stream&&mic.stream.getTracks().forEach(t=>t.stop());mic.ctx.close();mic=null}
+function say(t){const e=document.getElementById('ms');if(e)e.textContent=t}
+async function listen(){
+ if(mic){quiet();say('Stopped listening.');return}
+ const me=mic={ctx:new (window.AudioContext||window.webkitAudioContext)()};
+ try{me.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})}
+ catch(e){if(mic===me)quiet();say('The microphone isn’t available here. Use Start timer instead.');return}
+ if(mic!==me){me.stream.getTracks().forEach(t=>t.stop());return}
+ me.ctx.resume();const an=me.ctx.createAnalyser();me.ctx.createMediaStreamSource(me.stream).connect(an);
+ const buf=new Float32Array(an.fftSize),base=[],t0=Date.now();let loud=0,start=0,last=0;
+ say('Stay quiet for a moment…');
+ me.id=setInterval(()=>{
+  an.getFloatTimeDomainData(buf);const v=Math.sqrt(buf.reduce((s,x)=>s+x*x,0)/buf.length),now=Date.now();
+  if(now-t0<1500){base.push(v);return}
+  const limit=Math.max(.02,base.reduce((s,x)=>s+x,0)/base.length*3);
+  if(v>limit){loud=loud||now;last=now;if(!start&&now-loud>700)start=loud}else if(!start)loud=0;
+  if(!start){say('Listening. Press START BREW on the machine.');return}
+  m.time=Math.round((last-start)/1000);const i=document.querySelector('input[oninput="m.time=this.value"]');if(i)i.value=m.time;
+  if(now-last>4000){quiet();say('Shot finished: '+m.time+' seconds.')}else say('Timing the shot…');
+ },100);
+}
+function go(x){quiet();if(timer){clearInterval(timer.id);timer=null}screen=x;draw();scrollTo(0,0)}
+function pick(x){shot=x;m={};try{sessionStorage.setItem('shot',x)}catch(e){}go('home');
+ // ask for the microphone early, so a reload after allowing lands before any weighing
+ navigator.mediaDevices?.getUserMedia({audio:true}).then(s=>s.getTracks().forEach(t=>t.stop())).catch(()=>{})}
+const names={bitter:'Bitter',sour:'Sour',weak:'Weak',strong:'Too strong',good:'Good'};
+let flavour='';
+try{const y=JSON.parse(localStorage.getItem('espresso-yield'));if(y)for(const k in y)T[k][1]=y[k]}catch(e){}
+function choose(f){flavour=f;go(f==='both'?'fix':'strength');if(f==='both'){result={title:'Keep the settings',why:'Sour and bitter together usually means uneven extraction. Break up clumps, level the grounds, tamp flat and make another cup.'};draw()}}
+function taste(s){
+ const old=g[shot],[dose,out]=T[shot],d=+m.dose,t=+m.time,y=+m.out,f=flavour,n=Math.max(1,Math.round(out*.1));
+ let grind=0,yld=0,why='';
+ if(f!=='good'||s!=='ok'){
+  if(d&&Math.abs(d-dose)>1) why=`You used ${d} g of coffee. Get to ${dose} g before changing anything else.`;
+  else if(t&&t<22&&f!=='bitter') grind=-1,why=`The shot ran fast (${t} s).`;
+  else if(t>35&&f!=='sour') grind=1,why=`The shot ran slow (${t} s).`;
+  else if(y&&Math.abs(y-out)>out*.1) why=`You got ${y} g in the cup. Get to ${out} g before changing anything else.`;
+  else if(f==='sour'&&s==='strong'||f==='good'&&s==='strong') yld=n,why='Letting more through makes it weaker and draws out more flavour.';
+  else if(f==='bitter'&&s==='weak'||f==='good'&&s==='weak') yld=-n,why='Stopping earlier makes it stronger and draws out less.';
+  else if(f==='sour') grind=-1,why='A finer grind draws out more flavour.';
+  else grind=1,why='A coarser grind draws out less flavour.';
+ }
+ g[shot]=Math.min(25,Math.max(1,old+grind));T[shot][1]=out+yld;
+ try{localStorage.setItem('espresso-yield',JSON.stringify(Object.fromEntries(Object.entries(T).map(([k,v])=>[k,v[1]]))))}catch(e){}
+ const title=yld?`Aim for ${out+yld} g in the cup`:g[shot]!==old?`Set the grind to ${g[shot]}`:f==='good'&&s==='ok'?'Keep these settings':'Keep the grind where it is';
+ result={title,why:why||'Lovely. These are saved for next time.'};
+ log.unshift(`${f==='good'?'Balanced':f}, ${s==='ok'?'good strength':s}: ${shot}, grind ${old}, ${d||'?'} g in, ${y||'?'} g out, ${t||'?'} s`);
+ log=log.slice(0,8);save();m={};try{sessionStorage.removeItem('shot')}catch(e){}go('fix')
+}
+function fix(){return `<h1>${result.title}</h1><div class="box">${result.why}</div><p><small>Based on <a style="color:inherit" href="https://www.baristahustle.com/the-espresso-compass/" target="_blank" rel="noopener">Barista Hustle’s Espresso Compass</a>.</small></p>`}
+function draw(){
+ const a=document.getElementById('app');
+ if(screen==='start')a.innerHTML=`<h1>Which shot?</h1>${btn('Single',"pick('single')")}${btn('Double',"pick('double')")}${btn('Quad',"pick('quad')")}${log.length?`<div class="box"><h2>Recent cups</h2>${log.map(x=>`<p><small>${x}</small></p>`).join('')}</div>`:''}`;
+ if(screen==='home')a.innerHTML=`<h1>Let’s make a ${shot} shot</h1><div class="box">${stepper()}<small>Use this number, even if the screen suggests another.</small></div><ol><li>Fill the water and beans. Put the <b>${shot} basket</b> and funnel on the handle.</li><li>Turn the centre dial to <b>${shot==='quad'?'QUAD':'ESPRESSO'}</b>.</li><li>Turn the left grind dial to <b>${g[shot]}</b>.</li><li>Zero the empty handle (with basket, no funnel) on a scale. Add the funnel, then press <b>START GRIND</b>.</li><li>Take the funnel off, weigh the handle again and aim for <b>${T[shot][0]} g</b>. Put the funnel back.</li></ol><div class="box">${field('dose','Coffee in (g)')}</div>${btn('Next: brew',"go('brew');listen()")}${btn('Change shot',"go('start')",'wide')}`;
+ if(screen==='brew')a.innerHTML=`<h1>Brew your ${shot}</h1><p id="ms" role="status">Starting the microphone…</p><ol><li>Stir the grounds with the <b>WDT tool</b>, right to the bottom of the basket, to break up clumps.</li><li>Level the grounds, then press down firmly and flat with the hand tamper.</li><li>Remove the funnel, lock the handle in, put your cup on a scale and zero it.</li><li>Press <b>START BREW</b> when the screen says it’s listening. It times the shot for you. Aim for <b>25–30 s</b> and <b>${T[shot][1]} g</b>.</li></ol><div class="box"><button class="wide" onclick="listen()">Stop or restart listening</button><button id="tb" class="main" onclick="clock()">Start timer</button>${field('time','Shot time (s)')}${field('out','Espresso out (g)')}</div>${btn('I’ve tasted it',"go('taste')")}${btn('Back to grinding',"go('home')",'wide')}`;
+ if(screen==='taste')a.innerHTML=`<h1>How’s the flavour?</h1>${btn('Sour or sharp',"choose('sour')",'wide')}${btn('Bitter or dry',"choose('bitter')",'wide')}${btn('Both sour and bitter',"choose('both')",'wide')}${btn('Balanced',"choose('good')")}${btn('Back to steps',"go('brew')",'wide')}`;
+ if(screen==='strength')a.innerHTML=`<h1>How strong is it?</h1>${btn('Weak or watery',"taste('weak')",'wide')}${btn('Too strong',"taste('strong')",'wide')}${btn('About right',"taste('ok')")}`;
+ if(screen==='fix')a.innerHTML=fix()+btn('Make the next cup',"go('home')")+btn('Change shot',"go('start')",'wide');
+}
+try{const x=sessionStorage.getItem('shot');if(T[x]){shot=x;screen='home'}}catch(e){}
+// picture for each step, matched on the step's words (first match wins)
+const art=[
+ [/WDT/,'stir','<path d="M20 52h56l-6 20H26z"/><g class="m"><path d="M40 8h16v10H40zM43 18l-5 36M48 18v36M53 18l5 36"/></g>'],
+ [/hand tamper/,'tamp','<path d="M20 52h56l-6 20H26z"/><g class="m"><path d="M48 12v20M38 12h20M30 40h36v8H30z"/></g>'],
+ [/START BREW/,'brew','<path d="M24 8h48v14H24zM30 52h36l-5 22H35z"/><g class="m"><path d="M42 28v10M54 28v10"/></g>'],
+ [/lock the handle/,'lock','<path d="M22 12h52"/><g class="m"><path d="M36 22h24v16H36zM48 38v30"/></g>'],
+ [/weigh|scale/,'scale','<path d="M16 60h64v14H16zM40 67h16"/><g class="m"><path d="M32 38h32l-4 18H36z"/></g>'],
+ [/dial/,'dial','<circle cx="48" cy="40" r="28"/><path class="m" d="M48 40V18"/>'],
+ [/START GRIND/,'grind','<path d="M26 8h44L58 30H38zM28 56h40l-5 18H33z"/><g class="m"><path d="M44 36v4M52 42v4M48 48v2"/></g>'],
+ [/Fill/,'pour','<path d="M28 40h40l-4 34H32z"/><g class="m"><path d="M40 12v8M48 20v8M56 12v8"/></g>']
+];
+function animate(){document.querySelectorAll('#app li:not([data-a])').forEach(li=>{li.dataset.a=1;const x=art.find(a=>a[0].test(li.textContent));if(x)li.insertAdjacentHTML('beforeend',`<svg class="an ${x[1]}" viewBox="0 0 96 80" aria-hidden="true">${x[2]}</svg>`)})}
+new MutationObserver(animate).observe(document.getElementById('app'),{childList:true});
+draw();
+animate();
+</script>
+</body>
+</html>
